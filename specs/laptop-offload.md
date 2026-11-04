@@ -41,7 +41,7 @@ Two things make it slow, and they are separate:
    it deletes each scan file once it has decoded the 5 cm cloud.
 
 There is also a storage limit. The Pi caches every scan file it fetches
-under `$BRIDGE_DATA/scans` (about 95 MB per station on the admin survey:
+under `$BRIDGE_DATA/scans` (about 95 MB per station on the demonstration scan:
 1.8 GB for 19), and evicts one only when the scanner deletes the scan. The
 SD card has 1.5 GB free, so a long visit runs the Pi's disk out around
 station 15. Nothing in the log warns before it does.
@@ -280,7 +280,7 @@ Every criterion is a ship gate.
    12 of the held-out survey is under 30 s, and one ask on w6 under 10 s,
    from the registration's end to the verdicts being served, on the Apple
    Silicon Mac. This is how criterion 8 is shown for the kit.
-7. test: With `BRIDGE_CACHE_MB` set to 300 and the admin survey replayed
+7. test: With `BRIDGE_CACHE_MB` set to 300 and the demonstration scan replayed
    station by station, the cache never passes 300 MB, every station still
    registers, and the log carries the budget note once.
 8. test: A save writes every station's scan file byte for byte, each placed
