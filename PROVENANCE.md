@@ -2,35 +2,35 @@
 
 This project talks to a Trimble X9 laser scanner over the scanner's own local
 HTTP API, for interoperability: running scans and getting data out on
-platforms and in workflows the vendor does not support, on a scanner its author
-owns. This file records how the knowledge of that API was obtained, so anyone
-can check it.
+platforms and in workflows the vendor does not support, on a real scanner.
+This file records how the knowledge of that API was obtained, so anyone can
+check it.
 
 ## What this repository does not contain
 
 - No vendor source code, binaries, SDKs, firmware or documentation.
 - No names of vendor-internal programs, libraries, classes or functions.
-- No captured data from the author's projects; tests use a simulator and the
-  author's own scans of their home, which are not committed.
+- No captured data from the author's projects; tests use a simulator and
+  scans of a private residence, which are not committed.
 
 ## How the API knowledge was obtained
 
-**Every API fact the code relies on was confirmed against our own scanner**,
+**Every API fact the code relies on was confirmed against a real scanner**,
 by sending requests and reading its responses, between 2026-10-19 and
 2026-10-20. Facts that could not be confirmed are not used.
 
 **How it was first discovered.** The port, base path and route names were
 first identified by reading text strings in the vendor's Windows field
-software, installed on our own tablet (nothing was executed, decompiled or
+software, installed on a tablet (nothing was executed, decompiled or
 copied). One field value, `AreaScan`, was first seen the same way. These were
 treated as hypotheses: each was kept only after the scanner confirmed it, and
 routes seen only in that software (for example a leveling route) are not used.
-This is interoperability reverse engineering of our own equipment, not a
+This is interoperability reverse engineering of a real scanner, not a
 two-team clean-room process.
 
 ## Evidence for each fact
 
-| Fact | How our scanner confirmed it |
+| Fact | How the scanner confirmed it |
 | --- | --- |
 | Reachable over USB as a network device (Linux binds it as `cdc_eem`, DHCP on 192.168.42.0/24) and over its own Wi-Fi access point (192.168.43.1); HTTP on port 34567, base path `/api/v1` | Requests answered on both links |
 | `GET /status`: battery, AC power, storage, leveling state and compensator readings, "moved since last scan", current task id | Responses read and mapped; values changed as expected (battery falling, leveling `none` → `ok`) |
