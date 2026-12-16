@@ -16,7 +16,9 @@
 //! floor) and the stations saw through it. It doesn't fit when something
 //! stood in front of it, or its outline runs into a stretch no station saw.
 //! A gap backed by a surface less than 35 cm behind across most of it, with
-//! nothing seen beyond, is a recess and isn't counted.
+//! nothing seen beyond, is a recess and isn't counted, unless it has the size
+//! of a measured window in its row: glass, a closed shade or a panel returns
+//! like a recess, so that one is listed as probably a window, with no size.
 //!
 //! An opening's width is the median, over the middle 60% of its rows, of the
 //! distance between the wall's last points either side; its height likewise
@@ -56,6 +58,10 @@ pub const RECT_MIN: f64 = 0.8;
 /// A recess: a surface close behind across this share, and this little beyond.
 pub const RECESS_SHARE: f64 = 0.7;
 pub const FAR_SHARE_MAX: f64 = 0.05;
+/// A recess is probably a window when a window measured on the same face has
+/// its bottom within this (m) and its width and height within this share.
+pub const ROW_M: f64 = 0.15;
+pub const ALIKE_SHARE: f64 = 0.05;
 /// Below this from the wall's foot, an opening's sill is the floor: a door.
 pub const DOOR_SILL_M: f64 = 0.05;
 /// A matched opening is found again after a new count within this (m).
@@ -197,6 +203,7 @@ impl Raster {
     pub fn find(&self) -> Found {
         let (nu, nz) = (self.nu, self.nz);
         let mut found = Found::default();
+        let mut recesses = Vec::new();
         let Some((rlo, rhi)) = self.rows() else { return found };
         let wall = self.closed();
         // Rows outside the wall's own are left out, as if visited.
@@ -239,13 +246,18 @@ impl Raster {
             if w < MIN_SIZE_M || h < MIN_SIZE_M {
                 continue;
             }
-            self.judge(&cells, [u0, u1, z0, z1], (rlo, rhi), &mut found);
+            self.judge(&cells, [u0, u1, z0, z1], (rlo, rhi), &mut found, &mut recesses);
         }
+        // Judged against the measured windows only, so one recess never makes
+        // a window of the next.
+        let (windows, niches): (Vec<_>, Vec<_>) = recesses.into_iter().partition(|(o, _)| found.openings.iter().any(|w| alike(w, o)));
+        found.openings.extend(windows.into_iter().map(|(o, _)| o));
+        found.not_counted.extend(niches.into_iter().map(|(_, g)| g));
         found.openings.sort_by(|a, b| a.along_m.total_cmp(&b.along_m));
         found
     }
 
-    fn judge(&self, cells: &[usize], b: [usize; 4], (rlo, rhi): (usize, usize), found: &mut Found) {
+    fn judge(&self, cells: &[usize], b: [usize; 4], (rlo, rhi): (usize, usize), found: &mut Found, recesses: &mut Vec<(Opening, Gap)>) {
         let [u0, u1, z0, z1] = b;
         let n = cells.len() as f64;
         let share = |f: &dyn Fn(usize) -> bool| cells.iter().filter(|&&k| f(k)).count() as f64 / n;
@@ -283,12 +295,11 @@ impl Raster {
         } else {
             None
         };
-        if misfit.is_none() && back >= RECESS_SHARE && far <= FAR_SHARE_MAX {
+        let recess = (misfit.is_none() && back >= RECESS_SHARE && far <= FAR_SHARE_MAX).then(|| {
             let (d, c) = cells.iter().filter(|&&k| self.back[k] > 0).fold((0.0f64, 0u32), |(d, c), &k| (d + self.depth[k] as f64, c + self.back[k]));
             let depth = d / c.max(1) as f64;
-            found.not_counted.push(gap(format!("a recess, not an opening: a surface {:.0} mm behind the face across {} of it, and nothing seen beyond", depth * 1000.0, pct(back))));
-            return;
-        }
+            format!("a surface {:.0} mm behind the face across {} of it, and nothing seen beyond", depth * 1000.0, pct(back))
+        });
         let centre = [(u0 + u1 + 1) as f64 * self.cell / 2.0, self.z0 + (z0 + z1 + 1) as f64 * self.cell / 2.0];
         let mut o = Opening {
             opening_id: String::new(),
@@ -301,6 +312,12 @@ impl Raster {
             seen_through: r2(far + back),
             same_as: None,
         };
+        if let Some(behind) = recess {
+            o.looks_like = OpeningType::Window;
+            o.misfit = Some(format!("probably a window, not sized: it matches a window measured in its row, but there is {behind}"));
+            recesses.push((o, gap(format!("a recess, not an opening: {behind}"))));
+            return;
+        }
         if o.misfit.is_none() {
             match self.measure(cells, b, rlo) {
                 Ok(s) => {
@@ -720,6 +737,13 @@ impl LineCheck {
     }
 }
 
+/// Whether `o` has the place in the row and the size of `w`, a measured window.
+fn alike(w: &Opening, o: &Opening) -> bool {
+    let ([a0, b0, a1, b1], [c0, d0, c1, d1]) = (w.box_m, o.box_m);
+    let near = |x: f64, y: f64| (x - y).abs() <= ALIKE_SHARE * x.max(y);
+    w.size.is_some() && w.misfit.is_none() && w.looks_like == OpeningType::Window && (b0 - d0).abs() <= ROW_M && near(a1 - a0, c1 - c0) && near(b1 - b0, d1 - d0)
+}
+
 /// "914 × 1219 mm (36 × 48 in), ±3 mm"
 pub fn size_said(s: &Size) -> String {
     let foot = if s.from_foot { ", its height from the wall's foot beside it" } else { "" };
@@ -1069,6 +1093,39 @@ pub(crate) mod tests {
         // The picture draws.
         let png = r.png("Front wall", &f);
         assert_eq!(&png[1..4], b"PNG");
+    }
+
+    #[test]
+    fn a_recess_that_matches_a_window_in_its_row_is_probably_a_window() {
+        let dir = crate::export::tests::scratch("x9-openings-shaded");
+        let window = |y: f64, z: f64| Hole { y: [y, y + 1.0], z: [z, z + 1.2] };
+        let f = Facade {
+            holes: vec![window(-3.5, -0.5)],
+            // The same window with its shade down; one 30 cm narrower; one
+            // the same size, 30 cm higher.
+            recesses: vec![window(-1.8, -0.5), Hole { y: [0.2, 0.9], z: [-0.5, 0.7] }, window(2.0, -0.2)],
+            boxes: vec![],
+        };
+        let files = facade_scans(&f, &dir, &[([0.0, 0.0, 0.0], 0.0), ([0.3, 1.2, 0.05], 0.4)]);
+        let f = raster_of(&files).find();
+        assert_eq!((f.openings.len(), f.not_counted.len()), (2, 2), "{f:#?}");
+        assert!(f.openings[0].size.is_some(), "{f:#?}");
+        let shaded = &f.openings[1];
+        assert!((shaded.along_m - 3.2).abs() < 0.05 && shaded.looks_like == OpeningType::Window, "{shaded:?}");
+        // It gets no size, so it can't answer or be proposed for a line.
+        assert!(shaded.size.is_none() && shaded.misfit.as_deref().is_some_and(|m| m.starts_with("probably a window, not sized")), "{shaded:?}");
+        let line = ("W1".to_string(), Expected { kind: OpeningType::Window, width_mm: 1000.0, height_mm: 1200.0 });
+        assert!(propose(&[line], &[shaded]).is_empty());
+        assert!(f.not_counted.iter().all(|g| g.why.starts_with("a recess, not an opening")), "{f:#?}");
+    }
+
+    #[test]
+    fn recesses_alone_are_not_windows() {
+        let dir = crate::export::tests::scratch("x9-openings-niches");
+        let niche = |y: f64| Hole { y: [y, y + 1.0], z: [-0.5, 0.7] };
+        let f = Facade { holes: vec![], recesses: vec![niche(-3.5), niche(-1.0), niche(1.5)], boxes: vec![] };
+        let f = raster_of(&facade_scans(&f, &dir, &[([0.0, 0.0, 0.0], 0.0)])).find();
+        assert_eq!((f.openings.len(), f.not_counted.len()), (0, 3), "{f:#?}");
     }
 
     #[test]
