@@ -529,7 +529,7 @@ fn said(project_id: &str, counted: &Counted, m: &Mission) -> Value {
     }
     let recesses: usize = counted.faces.iter().map(|f| f.found.not_counted.iter().filter(|g| g.same_as.is_none()).count()).sum();
     if recesses > 0 {
-        say.push_str(&format!(" {recesses} gap{} not counted (see not_counted).", if recesses == 1 { "" } else { "s" }));
+        say.push_str(&format!(" {recesses} recess{} not counted, which could be {} (see not_counted).", if recesses == 1 { "" } else { "es" }, if recesses == 1 { "a closed door or window" } else { "closed doors or windows" }));
     }
     json!({"project_id": project_id, "counted_at": counted.counted_at, "counted_on": counted.counted_on.as_deref().unwrap_or("bridge"), "counted_by": counted.counted_by,
            "say": say, "faces": faces, "lines": lines, "proposed": proposed, "not_on_schedule": not_on})
@@ -1014,7 +1014,7 @@ pub(crate) mod tests {
         // Counted once: three openings, two measured, one recess.
         let say = c["say"].as_str().unwrap();
         assert!(say.starts_with("3 openings found, 2 measured."), "{say}");
-        assert!(say.contains("f1-3 counted already") && say.contains(" 1 gap not counted"), "{say}");
+        assert!(say.contains("f1-3 counted already") && say.contains(" 1 recess not counted, which could be a closed door or window (see not_counted)."), "{say}");
         // The door is proposed to one line, not to both D1 and D9.
         let proposed: Vec<(String, String)> = c["proposed"].as_array().unwrap().iter().map(|p| (p["line_id"].as_str().unwrap().into(), p["opening_id"].as_str().unwrap().into())).collect();
         assert!(proposed.contains(&("D1".into(), "f1-3".into())), "{proposed:?}");
