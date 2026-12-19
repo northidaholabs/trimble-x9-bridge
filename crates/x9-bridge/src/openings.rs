@@ -16,7 +16,8 @@
 //! floor) and the stations saw through it. It doesn't fit when something
 //! stood in front of it, or its outline runs into a stretch no station saw.
 //! A gap backed by a surface less than 35 cm behind across most of it, with
-//! nothing seen beyond, is a recess and isn't counted.
+//! nothing seen beyond, is a recess and isn't counted. A closed door, a shade
+//! or glass returns the same way, so each is listed as what it could be.
 //!
 //! An opening's width is the median, over the middle 60% of its rows, of the
 //! distance between the wall's last points either side; its height likewise
@@ -286,7 +287,7 @@ impl Raster {
         if misfit.is_none() && back >= RECESS_SHARE && far <= FAR_SHARE_MAX {
             let (d, c) = cells.iter().filter(|&&k| self.back[k] > 0).fold((0.0f64, 0u32), |(d, c), &k| (d + self.depth[k] as f64, c + self.back[k]));
             let depth = d / c.max(1) as f64;
-            found.not_counted.push(gap(format!("a recess, not an opening: a surface {:.0} mm behind the face across {} of it, and nothing seen beyond", depth * 1000.0, pct(back))));
+            found.not_counted.push(gap(format!("a recess that could be a closed door or window, not sized: a surface {:.0} mm behind the face across {} of it, and nothing seen beyond", depth * 1000.0, pct(back))));
             return;
         }
         let centre = [(u0 + u1 + 1) as f64 * self.cell / 2.0, self.z0 + (z0 + z1 + 1) as f64 * self.cell / 2.0];
@@ -720,6 +721,15 @@ impl LineCheck {
     }
 }
 
+/// ", and 2 recesses that could be closed doors or windows", or nothing.
+fn recesses_said(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        1 => ", and 1 recess that could be a closed door or window".into(),
+        n => format!(", and {n} recesses that could be closed doors or windows"),
+    }
+}
+
 /// "914 × 1219 mm (36 × 48 in), ±3 mm"
 pub fn size_said(s: &Size) -> String {
     let foot = if s.from_foot { ", its height from the wall's foot beside it" } else { "" };
@@ -865,7 +875,7 @@ pub fn judge_line(c: &mut LineCheck, e: &Expected, max_mm: Option<f64>, face: &F
         c.verdict = None;
         c.size = None;
         c.conformance = None;
-        c.reason = format!("{found} opening{} found on {}; a person confirms which one is {mark}", if found == 1 { "" } else { "s" }, face.label);
+        c.reason = format!("{found} opening{} found on {}{}; a person confirms which one is {mark}", if found == 1 { "" } else { "s" }, face.label, recesses_said(face.found.not_counted.len()));
         return;
     }
     let o = match again {
@@ -1069,6 +1079,23 @@ pub(crate) mod tests {
         // The picture draws.
         let png = r.png("Front wall", &f);
         assert_eq!(&png[1..4], b"PNG");
+    }
+
+    #[test]
+    fn a_closed_door_and_a_shaded_window_are_listed_as_what_they_could_be() {
+        let dir = crate::export::tests::scratch("x9-openings-closed");
+        // Nothing open on the wall: a door down to the ground, and a window.
+        let f = Facade { holes: vec![], recesses: vec![Hole { y: [-3.0, -2.1], z: [-1.5, 0.6] }, Hole { y: [1.0, 2.0], z: [-0.5, 0.7] }], boxes: vec![] };
+        let f = raster_of(&facade_scans(&f, &dir, &[([0.0, 0.0, 0.0], 0.0)])).find();
+        assert!(f.openings.is_empty() && f.not_counted.len() == 2, "{f:#?}");
+        assert!(f.not_counted.iter().all(|g| g.why.contains("could be a closed door or window, not sized")), "{f:#?}");
+    }
+
+    #[test]
+    fn recesses_are_said_beside_the_openings() {
+        assert_eq!(recesses_said(0), "");
+        assert_eq!(recesses_said(1), ", and 1 recess that could be a closed door or window");
+        assert_eq!(recesses_said(3), ", and 3 recesses that could be closed doors or windows");
     }
 
     #[test]
